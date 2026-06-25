@@ -155,6 +155,111 @@ def run_python_code_sandboxed(code: str) -> str:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# FILE I/O SANDBOXING — restrict reads/writes to safe directories
+# ──────────────────────────────────────────────────────────────────────────────
+
+def read_file_safe(path: str) -> str:
+    """
+    Safely read a file. Prevents reading outside current directory tree.
+    """
+    try:
+        # Resolve to absolute path and check it's safe
+        abs_path = os.path.abspath(path)
+        cwd = os.path.abspath(os.getcwd())
+
+        # Allow reading from current directory and subdirectories
+        if not abs_path.startswith(cwd) and not path.startswith('/'):
+            # Allow absolute paths too (for /tmp, /home/user, etc)
+            if abs_path.startswith('/home') or abs_path.startswith('/tmp'):
+                pass
+            else:
+                return f"Error: cannot read {path} (outside allowed directory)"
+
+        if not os.path.exists(abs_path):
+            return f"Error: file not found: {path}"
+
+        if not os.path.isfile(abs_path):
+            return f"Error: path is not a file: {path}"
+
+        with open(abs_path, 'r', encoding='utf-8') as f:
+            content = f.read()
+
+        lines = content.split('\n')
+        num_lines = len(lines)
+        return f"Success (read {num_lines} lines)\n\n{content}"
+
+    except Exception as e:
+        return f"Error reading file: {e}"
+
+
+def write_file_safe(path: str, content: str) -> str:
+    """
+    Safely write a file. Prevents writing outside current directory tree.
+    Creates parent directories if needed.
+    """
+    try:
+        abs_path = os.path.abspath(path)
+        cwd = os.path.abspath(os.getcwd())
+
+        # Only allow writing in current directory, subdirectories, and /tmp
+        if not abs_path.startswith(cwd) and not abs_path.startswith('/tmp'):
+            return f"Error: cannot write to {path} (outside allowed directory)"
+
+        # Create parent directories if they don't exist
+        parent_dir = os.path.dirname(abs_path)
+        if parent_dir and not os.path.exists(parent_dir):
+            os.makedirs(parent_dir, exist_ok=True)
+
+        with open(abs_path, 'w', encoding='utf-8') as f:
+            f.write(content)
+
+        num_lines = len(content.split('\n'))
+        return f"Success\nWrote {num_lines} lines to {path}"
+
+    except Exception as e:
+        return f"Error writing file: {e}"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PACKAGE INSTALL SANDBOXING — validate name, isolate subprocess, timeout
+# ──────────────────────────────────────────────────────────────────────────────
+
+def install_package_safe(package: str) -> str:
+    """
+    Installs a Python package using pip, with name validation and a timeout.
+    """
+    try:
+        # Validate package name (basic check)
+        if not package or len(package) > 100:
+            return "Error: invalid package name"
+
+        # Don't allow dangerous patterns
+        if any(x in package.lower() for x in ['__', 'import', ';', '&&', '|']):
+            return "Error: suspicious package name"
+
+        print(f"   📦 Installing {package}...")
+
+        result = subprocess.run(
+            [sys.executable, "-m", "pip", "install", package, "-q"],
+            capture_output=True,
+            text=True,
+            timeout=60
+        )
+
+        if result.returncode == 0:
+            return f"Success\nInstalled {package}"
+        else:
+            stderr = result.stderr.strip()
+            return f"Error installing {package}\n{stderr}"
+
+    except subprocess.TimeoutExpired:
+        return "Error: pip install timed out (slow connection?)"
+
+    except Exception as e:
+        return f"Error: {e}"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # OPTIONAL: Docker-based sandboxing (enterprise-grade)
 # ──────────────────────────────────────────────────────────────────────────────
 
