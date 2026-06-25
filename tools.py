@@ -3,6 +3,8 @@ import subprocess
 import tempfile
 import os
 import sys
+from Sandbox import run_code_safely  # ← uses proper sandboxing!
+
 
 # ── Tool schemas (OpenAI format) ───────────────────────────────────────────────
 TOOLS = [
@@ -136,7 +138,7 @@ def execute_tool(tool_name: str, tool_input: dict) -> str:
         code = tool_input.get("code", "")
         if not code.strip():
             return "Error: no code provided"
-        return run_python_code(code)
+        return run_code_safely(code)
 
     elif tool_name == "read_file":
         path = tool_input.get("path", "")
@@ -312,3 +314,85 @@ def install_package_safe(package: str) -> str:
 
     except Exception as e:
         return f"Error: {e}"
+
+
+
+# # ── Tool schemas (OpenAI format — works with Ollama) ─────────────────────────
+# TOOLS = [
+#     {
+#         "type": "function",
+#         "function": {
+#             "name": "write_and_run_code",
+#             "description": (
+#                 "Write Python code to solve a task and execute it immediately. "
+#                 "Returns stdout and stderr so you can see if it worked or what error occurred. "
+#                 "ALWAYS call this to TEST your solution. Never skip testing."
+#             ),
+#             "parameters": {
+#                 "type": "object",
+#                 "properties": {
+#                     "code": {
+#                         "type": "string",
+#                         "description": "Complete, runnable Python code. Must be self-contained."
+#                     },
+#                     "explanation": {
+#                         "type": "string",
+#                         "description": "One sentence: what this code does and why."
+#                     }
+#                 },
+#                 "required": ["code", "explanation"]
+#             }
+#         }
+#     },
+#     {
+#         "type": "function",
+#         "function": {
+#             "name": "final_answer",
+#             "description": (
+#                 "Submit the final working solution to the user. "
+#                 "ONLY call this after write_and_run_code confirmed the code works correctly."
+#             ),
+#             "parameters": {
+#                 "type": "object",
+#                 "properties": {
+#                     "solution_code": {
+#                         "type": "string",
+#                         "description": "The final clean working Python code."
+#                     },
+#                     "explanation": {
+#                         "type": "string",
+#                         "description": "Step-by-step explanation of how the solution works."
+#                     }
+#                 },
+#                 "required": ["solution_code", "explanation"]
+#             }
+#         }
+#     }
+# ]
+
+
+# # ── Tool execution ────────────────────────────────────────────────────────────
+# def execute_tool(tool_name: str, tool_input: dict) -> str:
+#     if tool_name == "write_and_run_code":
+#         code = tool_input.get("code", "")
+#         if not code.strip():
+#             return "Error: no code provided"
+#         return run_python_code(code)
+
+#     elif tool_name == "final_answer":
+#         return "DONE"
+
+#     return f"Error: unknown tool '{tool_name}'"
+
+
+# def run_python_code(code: str) -> str:
+#     """
+#     Runs Python code safely using proper sandboxing.
+    
+#     Sandbox layers:
+#     1. Code validation (blocks dangerous patterns)
+#     2. Subprocess isolation (separate process)
+#     3. Timeout (15 seconds max)
+#     4. Temp file cleanup (always)
+#     """
+#     return run_code_safely(code)
