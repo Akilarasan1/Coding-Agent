@@ -65,7 +65,6 @@ def validate_code_safety(code: str) -> tuple[bool, str]:
     lines = code.split('\n')
     
     for line_num, line in enumerate(lines, 1):
-        # Skip comments
         if line.strip().startswith('#'):
             continue
         
@@ -114,8 +113,7 @@ def run_python_code_sandboxed(code: str) -> str:
         # env.pop('AWS_SECRET_ACCESS_KEY', None)
         
         # ── Layer 3: TIMEOUT ──────────────────────────────────────
-        result = subprocess.run(
-            [sys.executable, tmp_path],
+        result = subprocess.run([sys.executable, tmp_path],
             capture_output=True,
             text=True,
             timeout=15,  # 15 second timeout
@@ -239,12 +237,9 @@ def install_package_safe(package: str) -> str:
 
         print(f"   📦 Installing {package}...")
 
-        result = subprocess.run(
-            [sys.executable, "-m", "pip", "install", package, "-q"],
-            capture_output=True,
-            text=True,
-            timeout=60
-        )
+        result = subprocess.run([sys.executable, "-m", "pip", "install", package, "-q"],
+            capture_output=True, text=True,
+            timeout=60)
 
         if result.returncode == 0:
             return f"Success\nInstalled {package}"

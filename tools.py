@@ -1,9 +1,12 @@
 # tools.py
-from Sandbox import (run_code_safely, read_file_safe, write_file_safe, install_package_safe)
-
+from sandbox import (run_code_safely, read_file_safe, write_file_safe, install_package_safe)
+from web_search_tools import search_web, SEARCH_TOOL_SCHEMA
 
 # ── Tool schemas (OpenAI format) ───────────────────────────────────────────────
 TOOLS = [
+    
+    SEARCH_TOOL_SCHEMA ,
+
     {
         "type": "function",
         "function": {
@@ -154,8 +157,17 @@ def execute_tool(tool_name: str, tool_input: dict) -> str:
         if not package:
             return "Error: no package name provided"
         return install_package_safe(package)
+    
+    elif tool_name == "search_web":
+        query = tool_input.get("query", "")
+        num_results = tool_input.get("num_results", 5)
+        if not query:
+            return "Error: search query is required"
+        return search_web(query, num_results)
 
     elif tool_name == "final_answer":
         return "DONE"
+    
+
 
     return f"Error: unknown tool '{tool_name}'"

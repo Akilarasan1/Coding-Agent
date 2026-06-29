@@ -26,6 +26,7 @@ WORKFLOW:
 2. Use write_and_run_code to test your code
 3. If tests pass, optionally use write_file to save it
 4. Call final_answer when done
+5. search_web — search the internet for current information
 
 IMPORTANT RULES:
 - ALWAYS test code with write_and_run_code before submitting
@@ -110,8 +111,10 @@ def _try_parse_tool(text: str) -> dict | None:
 # ─── Main agent loop ──────────────────────────────────────────────────────────
 def run_agent(task: str, max_iterations: int = 10) -> dict | None:
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user",   "content": task}
+        {"role": "system", 
+        "content": SYSTEM_PROMPT},
+        {"role": "user",  
+        "content": task}
     ]
 
     print(f"\n🤖 Task: {task}")
@@ -157,6 +160,7 @@ def run_agent(task: str, max_iterations: int = 10) -> dict | None:
                 if name == "write_and_run_code" and "code" in args:
                     preview = args['code'].split('\n')[0][:60]
                     print(f"   💻 Code: {preview}...")
+                    
                 elif name == "read_file" and "path" in args:
                     print(f"   📖 File: {args['path']}")
                 elif name == "write_file" and "path" in args:
