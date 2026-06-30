@@ -29,7 +29,8 @@ def search_web(query: str, num_results: int = 5) -> str:
         
         response = requests.get(url, params=params, timeout=10)
         
-        if response.status_code != 200:
+        # DuckDuckGo returns 200 or 202 (202 = accepted, results processing)
+        if response.status_code not in [200, 202]:
             return f"Error: Search failed (status {response.status_code})"
         
         data = response.json()
