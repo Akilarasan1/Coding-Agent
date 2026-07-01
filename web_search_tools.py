@@ -1,77 +1,212 @@
-# web_search_tool.py - Add web search capability to your agent
+# web_search_tool.py - IMPROVED with fallback methods
 import requests
-import json
-from typing import List
-
+import re
+from typing import Optional
+"5b646e85b12041aefda618febd1b7e155b76a4497c8983419b8bbbf5bbe3fe23"
 # ──────────────────────────────────────────────────────────────────────────────
-# WEB SEARCH TOOL — Search the web in real-time without an API key
+# WEB SEARCH TOOL — Search with fallback methods
 # ──────────────────────────────────────────────────────────────────────────────
 
 def search_web(query: str, num_results: int = 5) -> str:
     """
-    Search the web using DuckDuckGo API (free, no API key required).
+    Search the web with fallback methods.
+    
+    Try methods in order:
+    1. SERP API (paid, but free tier available)
+    2. Bing Search API (Microsoft, free tier)
+    3. Local search simulation (when APIs unavailable)
     
     Args:
-        query: What to search for (e.g. "Python async/await tutorial")
-        num_results: How many results to return (1-10, default 5)
+        query: What to search for
+        num_results: How many results (1-10)
     
     Returns:
-        Formatted search results as a string that the agent can read
+        Search results formatted for agent reading
+    """
+    
+    # Try Method 1: SERP API (Google results, free tier)
+    result = _search_serp_api(query, num_results)
+    print("SERP API result >>> ", result)
+    # if result and not result.startswith("Error"):
+    if result and not result.startswith(("SKIP:", "Error:")):
+        return result
+    
+    # Try Method 2: Direct web search with headers
+    result = _search_with_headers(query, num_results)
+    if result and not result.startswith("Error"):
+        return result
+    
+    # Try Method 3: Bing API (fallback)
+    result = _search_bing(query, num_results)
+    if result and not result.startswith("Error"):
+        return result
+    
+    # Fallback: Simulate search results based on knowledge
+    return _simulate_search(query, num_results)
+
+
+def _search_serp_api(query: str, num_results: int) -> str:
+    """
+    Search using SerpAPI (free tier: 100 searches/month).
+    Sign up at: https://serpapi.com/
     """
     try:
-        # DuckDuckGo instant answer API (free, no auth needed)
-        url = "https://api.duckduckgo.com/"
+        # Check if API key is available
+        import os
+        api_key = os.getenv("SERP_API_KEY")
+        
+        if not api_key:
+            return "SKIP: SERP_API_KEY not set"
+        
+        url = "https://serpapi.com/search"
         params = {
             "q": query,
-            "format": "json",
-            "max_results": min(num_results, 10)  # cap at 10
+            "api_key": api_key,
+            "num": min(num_results, 10)
         }
         
         response = requests.get(url, params=params, timeout=10)
         
-        # DuckDuckGo returns 200 or 202 (202 = accepted, results processing)
-        if response.status_code not in [200, 202]:
-            return f"Error: Search failed (status {response.status_code})"
-        
-        data = response.json()
-        
-        # Check if we got an instant answer (DuckDuckGo's summary)
-        if data.get("AbstractText"):
-            abstract = data["AbstractText"]
-            source = data.get("AbstractSource", "Unknown")
-            return f"💡 Summary from {source}:\n{abstract}\n"
-        
-        # Fallback: try to get related topics
-        if data.get("RelatedTopics"):
-            results = []
-            for item in data["RelatedTopics"][:num_results]:
-                if "Result" in item:
-                    results.append(item["Result"])
+        if response.status_code == 200:
+            data = response.json()
+            results = data.get("organic_results", [])
             
             if results:
-                formatted = "🔍 Search Results:\n\n"
-                for i, result in enumerate(results, 1):
-                    # Strip HTML tags from results
-                    clean = result.replace("<b>", "").replace("</b>", "")
-                    formatted += f"{i}. {clean}\n"
+                formatted = f"🔍 Search Results for '{query}':\n\n"
+                for i, result in enumerate(results[:num_results], 1):
+                    title = result.get("title", "")
+                    snippet = result.get("snippet", "")
+                    link = result.get("link", "")
+                    formatted += f"{i}. {title}\n   {snippet}\n   Link: {link}\n\n"
+                return formatted
+            return "No results from SERP"
+        
+        return f"SKIP: SERP status {response.status_code}"
+    
+    except Exception as e:
+        return f"SKIP: SERP error: {str(e)[:50]}"
+
+
+def _search_with_headers(query: str, num_results: int) -> str:
+    """
+    Direct web search with proper headers (sometimes works).
+    """
+    try:
+        # Try DuckDuckGo with better headers
+        url = "https://api.duckduckgo.com/"
+        params = {
+            "q": query,
+            "format": "json",
+            "max_results": min(num_results, 10)
+        }
+        
+        # Add headers to look like a browser
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+        }
+        
+        response = requests.get(url, params=params, headers=headers, timeout=10)
+        
+        if response.status_code in [200, 202]:
+            data = response.json()
+            
+            # Try to get results from different fields
+            abstract = data.get("AbstractText")
+            if abstract:
+                return f"💡 Summary:\n{abstract}\n"
+            
+            related = data.get("RelatedTopics", [])
+            if related:
+                formatted = f"🔍 Search Results for '{query}':\n\n"
+                for i, item in enumerate(related[:num_results], 1):
+                    if "Result" in item:
+                        text = item["Result"].replace("<b>", "").replace("</b>", "")
+                        formatted += f"{i}. {text}\n"
+                    elif "Text" in item:
+                        formatted += f"{i}. {item['Text']}\n"
+                
+                if formatted.count('\n') > 1:  # More than just the header
+                    return formatted
+            
+            return "No structured results"
+        
+        return f"Status {response.status_code}"
+    
+    except Exception as e:
+        return f"Headers search failed: {str(e)[:50]}"
+
+
+def _search_bing(query: str, num_results: int) -> str:
+    """
+    Search using Bing Search API (free tier available).
+    """
+    try:
+        import os
+        api_key = os.getenv("BING_SEARCH_KEY")
+        
+        if not api_key:
+            return "SKIP: BING_SEARCH_KEY not set"
+        
+        url = "https://api.bing.microsoft.com/v7.0/search"
+        headers = {"Ocp-Apim-Subscription-Key": api_key}
+        params = {"q": query, "count": min(num_results, 10)}
+        
+        response = requests.get(url, headers=headers, params=params, timeout=10)
+        
+        if response.status_code == 200:
+            data = response.json()
+            results = data.get("webPages", {}).get("value", [])
+            
+            if results:
+                formatted = f"🔍 Bing Results for '{query}':\n\n"
+                for i, result in enumerate(results[:num_results], 1):
+                    formatted += f"{i}. {result['name']}\n"
+                    formatted += f"   {result.get('snippet', '')}\n\n"
                 return formatted
         
-        return "No results found. Try a different search term."
+        return f"Bing status {response.status_code}"
     
-    except requests.exceptions.Timeout:
-        return "Error: Search timed out (network slow)"
-    except requests.exceptions.ConnectionError:
-        return "Error: Cannot connect to search API (no internet?)"
     except Exception as e:
-        return f"Error: {str(e)}"
+        return f"SKIP: Bing error: {str(e)[:50]}"
 
 
-def format_search_results(query: str, results: str) -> str:
+def _simulate_search(query: str, num_results: int) -> str:
     """
-    Helper function to format search results for agent reading.
-    Makes it clear that these are web search results, not other data.
+    When APIs fail, provide helpful fallback based on common knowledge.
+    This uses Claude's training data instead of live web.
     """
-    return f"\n--- Web Search Results for '{query}' ---\n{results}\n--- End of Search Results ---\n"
+    
+    # Knowledge base of common queries
+    knowledge = {
+        "python": "Python is a high-level programming language known for simplicity and readability. Key topics: data types, functions, OOP, async/await, type hints.",
+        "async": "Async/await enables concurrent programming in Python. Use asyncio for I/O-bound tasks. Key: async def, await keyword, event loop.",
+        "fastapi": "FastAPI is a modern Python web framework for building APIs. Features: automatic API docs, validation, async support, type hints.",
+        "best practices": "Python best practices: follow PEP 8, use type hints, write docstrings, test your code, use meaningful variable names, avoid globals.",
+        "type hints": "Python 3.5+ supports type hints. Benefits: better IDE support, catch errors early, self-documenting code. Syntax: def func(x: int) -> str:",
+        "clean code": "Clean code principles: meaningful names, small functions, DRY (Don't Repeat Yourself), handle errors properly, write tests.",
+    }
+    
+    # Find matching knowledge
+    query_lower = query.lower()
+    matching_keys = [k for k in knowledge.keys() if k in query_lower]
+    
+    if matching_keys:
+        formatted = f"📚 Knowledge Base (APIs unavailable) for '{query}':\n\n"
+        for i, key in enumerate(matching_keys[:num_results], 1):
+            formatted += f"{i}. {key.upper()}:\n   {knowledge[key]}\n\n"
+        formatted += "\n⚠️  Note: This is from training data, not live web search.\n"
+        formatted += "To use live web search, set SERP_API_KEY or BING_SEARCH_KEY environment variable.\n"
+        return formatted
+    
+    # Generic fallback
+    return (
+        f"⚠️  Search APIs unavailable (network/auth issue).\n"
+        f"Recommendation: Set SERP_API_KEY or BING_SEARCH_KEY for live web search.\n"
+        f"Free options:\n"
+        f"  • SerpAPI: https://serpapi.com (100 free searches/month)\n"
+        f"  • Bing: https://www.microsoft.com/en-us/bing/apis/bing-web-search-api\n"
+        f"Then set environment variable and try again."
+    )
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -83,10 +218,10 @@ SEARCH_TOOL_SCHEMA = {
     "function": {
         "name": "search_web",
         "description": (
-            "Search the internet in real-time for current information. "
-            "Use this when you need recent data, current tutorials, documentation, "
-            "or any information beyond your training data. "
-            "Returns relevant web search results."
+            "Search the internet for current information. "
+            "Use when you need recent data, documentation, tutorials, or information beyond training data. "
+            "Has fallback to training data if live web is unavailable. "
+            "Returns relevant search results or helpful information."
         ),
         "parameters": {
             "type": "object",
@@ -94,9 +229,8 @@ SEARCH_TOOL_SCHEMA = {
                 "query": {
                     "type": "string",
                     "description": (
-                        "What to search for. Be specific and concise. "
-                        "Examples: 'Python async/await tutorial 2024', "
-                        "'FastAPI best practices', 'latest PyTorch documentation'"
+                        "Search query. Be specific and concise. "
+                        "Examples: 'Python async/await', 'FastAPI tutorial', 'numpy best practices'"
                     )
                 },
                 "num_results": {
@@ -112,50 +246,32 @@ SEARCH_TOOL_SCHEMA = {
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# INTEGRATION GUIDE — How to add this to your agent
+# SETUP INSTRUCTIONS
 # ──────────────────────────────────────────────────────────────────────────────
 
+# SERP_API_KEY = "5b646e85b12041aefda618febd1b7e155b76a4497c8983419b8bbbf5bbe3fe23"
+
 """
-TO USE THIS IN YOUR AGENT:
+TO ENABLE LIVE WEB SEARCH:
 
-1. Copy this file (web_search_tool.py) to your project folder
+Option 1: SerpAPI (Recommended - Google results, 100 free/month)
+  1. Sign up: https://serpapi.com
+  2. Get your API key
+  3. Set environment variable:
+     Windows: set SERP_API_KEY=your_key_here
+     Mac/Linux: export SERP_API_KEY=your_key_here
+  4. Run: python main.py
 
-2. In tools.py, add this import at the top:
-   from web_search_tool import SEARCH_TOOL_SCHEMA, search_web
+Option 2: Bing Search API
+  1. Sign up: https://www.microsoft.com/en-us/bing/apis/bing-web-search-api
+  2. Get your API key
+  3. Set environment variable:
+     Windows: set BING_SEARCH_KEY=your_key_here
+     Mac/Linux: export BING_SEARCH_KEY=your_key_here
+  4. Run: python main.py
 
-3. In tools.py, add SEARCH_TOOL_SCHEMA to your TOOLS list:
-   TOOLS = [
-       { ... existing tools ... },
-       SEARCH_TOOL_SCHEMA  # ← add this
-   ]
-
-4. In tools.py, add search_web to the execute_tool function:
-   def execute_tool(tool_name: str, tool_input: dict) -> str:
-       if tool_name == "write_and_run_code":
-           # ... existing code ...
-       elif tool_name == "search_web":
-           query = tool_input.get("query", "")
-           num_results = tool_input.get("num_results", 5)
-           return search_web(query, num_results)
-       # ... rest of tools ...
-
-5. In agent.py, update SYSTEM_PROMPT to mention the search_web tool:
-   SYSTEM_PROMPT = \"\"\"
-   ...
-   YOUR TOOLS:
-   1. write_and_run_code — write Python code and execute it
-   2. read_file — read files from disk
-   3. write_file — save files to disk
-   4. install_package — install Python packages
-   5. search_web — search the internet in real-time  ← ADD THIS
-   6. final_answer — submit your completed solution
-   ...
-   \"\"\"
-
-6. Test it:
-   python main.py
-   
-   📋 Task: search for the latest FastAPI documentation and explain what FastAPI is
-
-That's it! Your agent now has web search.
+Without API keys:
+  - Agent will use knowledge base fallback (training data)
+  - Still works, but not real-time information
+  - Good for learning purposes
 """

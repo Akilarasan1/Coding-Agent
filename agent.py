@@ -1,4 +1,4 @@
-# agent.py
+# agent.py (EXTENDED)
 import json
 import re
 from openai import OpenAI
@@ -9,28 +9,40 @@ client = OpenAI(
     api_key="ollama"
 )
 
-# ─────────────────────────────────────────────────────────────────────────────
-# CHANGE THIS to whatever model you have pulled in Ollama.
-# Best choices (in order of tool-calling reliability):
-#   "qwen2.5-coder:7b"   ← best for coding + tools (pull this!)
-#   "qwen2.5:7b"         ← good general tool caller
-#   "llama3.1:8b"        ← okay, sometimes prints JSON as text
-#   "mistral"            ← bad at tool calling, avoid
-# ─────────────────────────────────────────────────────────────────────────────
 MODEL = "qwen2.5-coder:7b"
 
+# Enhanced system prompt that teaches the model about all tools
+SYSTEM_PROMPT = """You are an expert Python coding agent with 6 tools available.
 
-SYSTEM_PROMPT = """You are an expert Python coding agent. You have tools available. USE THEM.
+YOUR TOOLS:
+1. search_web — search the internet for current information, tutorials, documentation
+2. write_and_run_code — write Python code and execute it immediately to test
+3. read_file — read existing files to understand the problem
+4. write_file — save your solution code to disk
+5. install_package — install Python libraries (numpy, pandas, requests, etc)
+6. final_answer — submit your completed solution
 
-Workflow:
-1. Call write_and_run_code to write and test Python code
-2. Read the output. If it fails, fix and call write_and_run_code again
-3. Only call final_answer once the code runs correctly
+WHEN TO USE EACH TOOL:
+- search_web: When you need current info, tutorials, recent documentation, or info beyond training data
+- write_and_run_code: ALWAYS test your code before submitting. ALWAYS verify it works
+- read_file: If task mentions existing files or you need to understand current code
+- write_file: If user asks to save solution or create files
+- install_package: If your code needs external libraries
+- final_answer: ONLY when code is tested and working perfectly
 
-Rules:
+WORKFLOW:
+1. If task needs current information → search_web first
+2. Write your solution → call write_and_run_code
+3. See the output/error
+4. If it fails → fix and call write_and_run_code again (repeat until success)
+5. Once working → call final_answer with final code + explanation
+
+CRITICAL RULES:
 - NEVER write JSON manually. NEVER explain what you will do. Just call the tool.
 - ALWAYS test code before calling final_answer
-- You have up to 10 attempts to fix errors
+- If search_web says "no results" → try different search terms or proceed with code anyway
+- You have up to 10 attempts to get it right
+- Use search_web when user asks about "latest", "recent", "tutorial", "how to", "documentation"
 """
 
 
@@ -113,7 +125,7 @@ def run_agent(task: str, max_iterations: int = 10) -> dict | None:
     print("=" * 60)
 
     final_result = None
-    consecutive_chat = 0  # track how many times model just chatted with no tool
+    consecutive_chat = 0
 
     for i in range(1, max_iterations + 1):
         print(f"\n🔄 Iteration {i}/{max_iterations}")
@@ -128,17 +140,16 @@ def run_agent(task: str, max_iterations: int = 10) -> dict | None:
         except Exception as e:
             print(f"   ❌ API error: {e}")
             print(f"   Make sure Ollama is running: ollama serve")
-            print(f"   And the model is pulled: ollama pull {MODEL}")
             break
 
         msg = response.choices[0].message
         stop = response.choices[0].finish_reason
         print(f"   Stop reason: {stop}")
 
-        # ── Case 1: Model used tools correctly (ideal path) ───────
+        # ── Case 1: Model used tools correctly ─────────────────────
         if msg.tool_calls:
             consecutive_chat = 0
-            messages.append(msg)  # add assistant message with tool_calls
+            messages.append(msg)
 
             for tool_call in msg.tool_calls:
                 name = tool_call.function.name
@@ -147,91 +158,113 @@ def run_agent(task: str, max_iterations: int = 10) -> dict | None:
                 except json.JSONDecodeError:
                     args = {}
 
-                print(f"\n   🔧 Tool called: {name}")
+                print(f"\n   🔧 Tool: {name}")
+                
+                # Show relevant details for each tool
+                if name == "write_and_run_code" and "code" in args:
+                    preview = args['code'].split('\n')[0][:60]
+                    print(f"   💻 Code: {preview}...")
+                elif name == "read_file" and "path" in args:
+                    print(f"   📖 File: {args['path']}")
+                elif name == "write_file" and "path" in args:
+                    print(f"   💾 File: {args['path']}")
+                elif name == "install_package" and "package" in args:
+                    print(f"   📦 Package: {args['package']}")
+
                 if "explanation" in args:
                     print(f"   💭 Why: {args['explanation']}")
-                if "code" in args:
-                    print(f"   💻 Code:\n{'-'*40}\n{args['code']}\n{'-'*40}")
 
                 # Run the tool
                 result = execute_tool(name, args)
-                print(f"   👀 Result: {result[:400]}")
+                print(f"   👀 Result: {result[:500]}")
 
                 if name == "final_answer":
                     final_result = args
 
-                # Feed result back — this is the OBSERVE step
+                # Feed result back
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
                     "content": result
                 })
 
-        # ── Case 2: Model printed JSON as text (common with small models) ──
+        # ── Case 2: Model printed JSON as text ──────────────────────
         elif msg.content:
             content = msg.content.strip()
             print(f"   ⚠️  No tool call — model replied as text")
-            print(f"   Raw ({len(content)} chars): {content[:300]}")
+            print(f"   Raw: {content[:300]}")
 
             fallback = extract_tool_call_from_text(content)
 
             if fallback:
-                # Successfully recovered a tool call from text
                 consecutive_chat = 0
                 name = fallback["name"]
                 args = fallback["args"]
-                print(f"   🛟 Recovered tool call: {name}")
-
-                if "code" in args:
-                    print(f"   💻 Code:\n{'-'*40}\n{args['code']}\n{'-'*40}")
+                print(f"   🛟 Recovered: {name}")
 
                 result = execute_tool(name, args)
-                print(f"   👀 Result: {result[:400]}")
+                print(f"   👀 Result: {result[:300]}")
 
                 if name == "final_answer":
                     final_result = args
 
-                # Add the exchange to history so model has context
-                # NOTE: we use "user" role for the result because "tool" role
-                # requires a matching tool_call_id which we don't have here
                 messages.append({"role": "assistant", "content": content})
-                messages.append({
-                    "role": "user",
-                    "content": (
-                        f"Tool '{name}' executed. Result:\n{result}\n\n"
-                        f"{'Task complete — now call final_answer.' if result.startswith('Success') else 'Fix the error and try write_and_run_code again.'}"
-                    )
-                })
+                
+                # Different messages based on tool type
+                if name == "search_web":
+                    # Search results should prompt agent to use the info
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            f"Search results received:\n{result}\n\n"
+                            f"Now use this information to write and test Python code."
+                        )
+                    })
+                elif result.startswith("Success") or result.startswith("✅"):
+                    # Success case
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            f"Tool '{name}' executed successfully.\n{result}\n\n"
+                            f"Code works. Call final_answer now."
+                        )
+                    })
+                else:
+                    # Error or other case
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            f"Tool '{name}' result:\n{result}\n\n"
+                            f"Continue with the task."
+                        )
+                    })
 
             else:
-                # Model is just chatting — nudge it back to tool use
                 consecutive_chat += 1
-                print(f"   💬 Model is chatting (attempt {consecutive_chat})")
+                print(f"   💬 Just chatting (attempt {consecutive_chat})")
 
                 messages.append({"role": "assistant", "content": content})
 
                 if consecutive_chat >= 3:
-                    # Strong nudge after 3 failures
                     messages.append({
                         "role": "user",
                         "content": (
-                            "STOP. You must call the write_and_run_code tool RIGHT NOW. "
-                            "Do not write any text. Call the tool immediately."
+                            "STOP TALKING. Call a tool NOW. "
+                            "Use write_and_run_code, read_file, install_package, or final_answer. "
+                            "Do not write any text."
                         )
                     })
                 else:
                     messages.append({
                         "role": "user",
-                        "content": "Call the write_and_run_code tool now. Do not explain — just call it."
+                        "content": "Call a tool now. Do not explain."
                     })
 
-        # ── Stop if we have a final answer ────────────────────────
         if final_result:
             print("\n✅ Agent completed the task!")
             break
 
     if not final_result:
         print(f"\n⚠️  Agent hit max iterations ({max_iterations}) without finishing.")
-        print(f"   Try: ollama pull qwen2.5-coder:7b  (better tool calling)")
 
     return final_result
