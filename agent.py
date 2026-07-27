@@ -105,6 +105,7 @@ def _try_parse_tool(text: str) -> dict | None:
         data = json.loads(text)
         if not isinstance(data, dict) or "name" not in data:
             return None
+        
         # Support both "arguments" and "parameters" key names
         args = data.get("arguments") or data.get("parameters") or {}
         if not isinstance(args, dict):
@@ -117,8 +118,10 @@ def _try_parse_tool(text: str) -> dict | None:
 # ─── Main agent loop ──────────────────────────────────────────────────────────
 def run_agent(task: str, max_iterations: int = 10) -> dict | None:
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user",   "content": task}
+        {"role": "system", 
+        "content": SYSTEM_PROMPT},
+        {"role": "user",  
+        "content": task}
     ]
 
     print(f"\n🤖 Task: {task}")
@@ -147,7 +150,9 @@ def run_agent(task: str, max_iterations: int = 10) -> dict | None:
         print(f"   Stop reason: {stop}")
 
         # ── Case 1: Model used tools correctly ─────────────────────
+
         if msg.tool_calls:
+            print("for which tools it is coming here ....")
             consecutive_chat = 0
             messages.append(msg)
 
@@ -190,6 +195,7 @@ def run_agent(task: str, max_iterations: int = 10) -> dict | None:
 
         # ── Case 2: Model printed JSON as text ──────────────────────
         elif msg.content:
+            print("it is coming to elif conditon")
             content = msg.content.strip()
             print(f"   ⚠️  No tool call — model replied as text")
             print(f"   Raw: {content[:300]}")
@@ -214,45 +220,36 @@ def run_agent(task: str, max_iterations: int = 10) -> dict | None:
                 if name == "search_web":
                     # Search results should prompt agent to use the info
                     messages.append({
-                        "role": "user",
-                        "content": (
-                            f"Search results received:\n{result}\n\n"
+                        "role": "user","content": (f"Search results received:\n{result}\n\n"
                             f"Now use this information to write and test Python code."
-                        )
-                    })
+                        )})
+                    
                 elif result.startswith("Success") or result.startswith("✅"):
                     # Success case
                     messages.append({
-                        "role": "user",
-                        "content": (
-                            f"Tool '{name}' executed successfully.\n{result}\n\n"
-                            f"Code works. Call final_answer now."
-                        )
+                        "role": "user","content": (f"Tool '{name}' executed successfully.\n{result}\n\n"
+                            f"Code works. Call final_answer now.")
                     })
+
                 else:
                     # Error or other case
                     messages.append({
-                        "role": "user",
-                        "content": (
-                            f"Tool '{name}' result:\n{result}\n\n"
-                            f"Continue with the task."
-                        )
+                        "role": "user","content": (f"Tool '{name}' result:\n{result}\n\n"
+                                                   f"Continue with the task.")
                     })
 
             else:
+                # print("else condition  >>>> ", consecutive_chat, "<<<<<<<<")
                 consecutive_chat += 1
                 print(f"   💬 Just chatting (attempt {consecutive_chat})")
-
                 messages.append({"role": "assistant", "content": content})
 
                 if consecutive_chat >= 3:
                     messages.append({
-                        "role": "user",
-                        "content": (
+                        "role": "user","content": (
                             "STOP TALKING. Call a tool NOW. "
                             "Use write_and_run_code, read_file, install_package, or final_answer. "
-                            "Do not write any text."
-                        )
+                            "Do not write any text.")
                     })
                 else:
                     messages.append({

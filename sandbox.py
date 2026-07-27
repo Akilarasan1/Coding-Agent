@@ -72,7 +72,7 @@ def validate_code_safety(code: str) -> tuple[bool, str]:
         for pattern, description in BLOCKED_PATTERNS:
             if re.search(pattern, line, re.IGNORECASE):
                 return False, (
-                    f"Line {line_num}: Code blocked for safety reason.\n"
+                    f"Line {line_num}: Code blocked for  safety reason.\n"
                     f"Forbidden: {description}\n"
                     f"Code: {line.strip()}\n\n"
                     f"Why: This agent cannot {description.lower()}."
@@ -101,9 +101,7 @@ def run_python_code_sandboxed(code: str) -> str:
     # ── Layer 2: SUBPROCESS ISOLATION ─────────────────────────────
     tmp_path = None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode='w', suffix='.py', delete=False, encoding='utf-8'
-        ) as f:
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False, encoding='utf-8') as f:
             f.write(code)
             tmp_path = f.name
 

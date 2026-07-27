@@ -2,7 +2,8 @@
 import requests
 import re
 from typing import Optional
-"5b646e85b12041aefda618febd1b7e155b76a4497c8983419b8bbbf5bbe3fe23"
+
+# SERP_API_KEY = "5b646e85b12041aefda618febd1b7e155b76a4497c8983419b8bbbf5bbe3fe23"
 # ──────────────────────────────────────────────────────────────────────────────
 # WEB SEARCH TOOL — Search with fallback methods
 # ──────────────────────────────────────────────────────────────────────────────
